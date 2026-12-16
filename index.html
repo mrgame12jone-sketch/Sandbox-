@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Песочница">
+<meta name="theme-color" content="#0a1a2a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>3D Песочница</title>
+</head>
+<body>
+
+<div id="splash" class="screen active">
+  <div class="splash-content">
+    <div class="logo">3D</div>
+    <h1>ПЕСОЧНИЦА</h1>
+    <p class="subtitle">Разрушай. Стреляй. Выживай.</p>
+    <button id="btnStart" class="big-btn">ИГРАТЬ</button>
+  </div>
+</div>
+
+<div id="menu" class="screen">
+  <h1>МЕНЮ</h1>
+  <div class="menu-buttons">
+    <button id="btnPlay" class="menu-btn">▶ Играть</button>
+    <button id="btnSettings" class="menu-btn">⚙ Настройки</button>
+    <button id="btnControls" class="menu-btn">🎮 Управление</button>
+    <button id="btnExit" class="menu-btn">✕ Выход</button>
+  </div>
+</div>
+
+<div id="settings" class="screen">
+  <h1>НАСТРОЙКИ</h1>
+  <div class="settings-list">
+    <label class="setting"><span>Чувствительность</span>
+      <input type="range" id="setSens" min="0.5" max="3" step="0.1" value="1">
+      <output id="setSensVal">1.0</output></label>
+    <label class="setting"><span>Громкость</span>
+      <input type="range" id="setVol" min="0" max="1" step="0.05" value="0.5">
+      <output id="setVolVal">50%</output></label>
+    <label class="setting"><span>Качество</span>
+      <select id="setQuality">
+        <option value="low">Низкое</option>
+        <option value="medium" selected>Среднее</option>
+        <option value="high">Высокое</option>
+      </select></label>
+    <label class="setting"><span>Тени</span>
+      <select id="setShadows"><option value="off">Выкл</option><option value="on" selected>Вкл</option></select></label>
+    <label class="setting"><span>FPS</span>
+      <select id="setFps"><option value="off" selected>Выкл</option><option value="on">Вкл</option></select></label>
+  </div>
+  <button id="btnSettingsBack" class="back-btn">← Назад</button>
+</div>
+
+<div id="controls" class="screen">
+  <h1>УПРАВЛЕНИЕ</h1>
+  <div class="controls-list">
+    <div class="control-row"><span class="ctrl-icon">🕹</span><span>Левая часть — джойстик (ходьба)</span></div>
+    <div class="control-row"><span class="ctrl-icon">👆</span><span>Правая часть — свайп (обзор)</span></div>
+    <div class="control-row"><span class="ctrl-icon">🔴</span><span>ОГОНЬ — стрельба</span></div>
+    <div class="control-row"><span class="ctrl-icon">🔵</span><span>ПРЫЖОК</span></div>
+    <div class="control-row"><span class="ctrl-icon">🟡</span><span>ПЕРЕЗАРЯД</span></div>
+    <div class="control-row"><span class="ctrl-icon">⏸</span><span>Пауза (сверху слева)</span></div>
+  </div>
+  <button id="btnControlsBack" class="back-btn">← Назад</button>
+</div>
+
+<div id="loading" class="screen">
+  <h1>ЗАГРУЗКА...</h1>
+  <div class="loader"></div>
+</div>
+
+<div id="gameContainer">
+  <div id="vignette"></div>
+  <div id="grain"></div>
+  <div id="damage"></div>
+  <div id="hud">
+    <div>Убито: <span class="kills" id="killsEl">0</span></div>
+    <div>Патроны: <span class="ammo" id="ammoEl">12 / 12</span></div>
+    <div>Здоровье: <span class="hp" id="hpEl">100</span></div>
+    <div>Время: <span class="time" id="timeEl">0:00</span></div>
+    <div id="fpsEl" style="display:none">FPS: <span id="fpsVal">0</span></div>
+  </div>
+  <div id="alert">АГР!</div>
+  <div id="death"><h1>Ты погиб</h1><p>Нажми, чтобы начать заново</p></div>
+  <div id="crosshair"></div>
+  <div id="joyBase"></div>
+  <div id="joyKnob"></div>
+  <div id="joyZone"></div>
+  <div id="fireBtn" class="btn">ОГОНЬ</div>
+  <div id="jumpBtn" class="btn">ПРЫЖОК</div>
+  <div id="reloadBtn" class="btn">ПЕРЕЗАРЯД</div>
+  <div id="pauseBtn" class="btn">⏸</div>
+  <div id="pauseMenu" class="overlay">
+    <h1>ПАУЗА</h1>
+    <button id="btnResume" class="menu-btn">Продолжить</button>
+    <button id="btnToMenu" class="menu-btn">В меню</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="settings.js"></script>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+<script src="sw-register.js"></script>
+</body>
+</html>
