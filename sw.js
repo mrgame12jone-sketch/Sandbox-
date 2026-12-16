@@ -1,4 +1,4 @@
-const CACHE = 'sandbox-v2';
+const CACHE = 'sandbox-v3';
 const URLS = [
   './', './index.html', './style.css', './settings.js', './audio.js',
   './game.js', './sw-register.js', './manifest.json',
