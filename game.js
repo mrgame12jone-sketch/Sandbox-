@@ -39,7 +39,7 @@ document.getElementById('setShadows').addEventListener('change', e => Settings.s
 document.getElementById('setFps').addEventListener('change', e => Settings.set('fps', e.target.value));
 
 // ========== ГЛОБАЛЬНЫЕ ==========
-let scene, camera, renderer, clock, weapon;
+let scene, camera, renderer, clock, weapon, muzzleFlash;
 let paused=false, dead=false, gameTime=0;
 let kills=0, ammo=12, ammoMax=12, recoil=0, playerHp=100;
 let yaw=0, pitch=0;
@@ -111,11 +111,11 @@ function startGame() {
     sun.shadow.bias=-0.0008;
     scene.add(sun);
 
-    // Небо
+    // Небо + солнце
     const skyGeo = new THREE.SphereGeometry(400, 16, 12);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
-      uniforms: { topColor:{value:new THREE.Color(0x4a9eff)}, bottomColor:{value:new THREE.Color(0xd8e8f5)} },
+      uniforms: { topColor:{value:new THREE.Color(0x3a7edb)}, bottomColor:{value:new THREE.Color(0xe0f0ff)} },
       vertexShader: `varying vec3 vWorldPosition;
         void main(){ vec4 wp=modelMatrix*vec4(position,1.0); vWorldPosition=wp.xyz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
@@ -126,7 +126,22 @@ function startGame() {
     });
     scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // Текстуры (только процедурные — без зависаний)
+    // Солнце-спрайт
+    const sunCanvas = document.createElement('canvas');
+    sunCanvas.width = sunCanvas.height = 128;
+    const sctx = sunCanvas.getContext('2d');
+    const grad = sctx.createRadialGradient(64,64,0,64,64,64);
+    grad.addColorStop(0, 'rgba(255,255,220,1)');
+    grad.addColorStop(0.3, 'rgba(255,240,180,0.7)');
+    grad.addColorStop(1, 'rgba(255,220,150,0)');
+    sctx.fillStyle = grad; sctx.fillRect(0,0,128,128);
+    const sunTex = new THREE.CanvasTexture(sunCanvas);
+    const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, transparent: true }));
+    sunSprite.position.set(200, 250, -300);
+    sunSprite.scale.set(80, 80, 1);
+    scene.add(sunSprite);
+
+    // Текстуры
     function makeCanvasTex(w,h,draw){
       const c=document.createElement('canvas'); c.width=w; c.height=h;
       draw(c.getContext('2d'),w,h);
@@ -134,18 +149,18 @@ function startGame() {
     }
     const grassTex = makeCanvasTex(256,256,(ctx,w,h)=>{
       ctx.fillStyle='#3f7a3a'; ctx.fillRect(0,0,w,h);
-      for(let i=0;i<4000;i++){ const g=70+Math.random()*70;
-        ctx.fillStyle=`rgb(${30+Math.random()*30},${g},${30})`;
+      for(let i=0;i<8000;i++){ const g=60+Math.random()*90;
+        ctx.fillStyle=`rgb(${20+Math.random()*40},${g},${20+Math.random()*30})`;
         ctx.fillRect(Math.random()*w,Math.random()*h,2,2); }
     });
     grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(90,90);
 
     const wallTex = makeCanvasTex(256,256,(ctx,w,h)=>{
       ctx.fillStyle='#8d8577'; ctx.fillRect(0,0,w,h);
-      for(let i=0;i<3000;i++){ const v=120+Math.random()*60;
+      for(let i=0;i<5000;i++){ const v=110+Math.random()*70;
         ctx.fillStyle=`rgba(${v},${v},${v-10},0.3)`;
         ctx.fillRect(Math.random()*w,Math.random()*h,3,3); }
-      ctx.strokeStyle='rgba(40,30,25,0.5)'; ctx.lineWidth=2;
+      ctx.strokeStyle='rgba(40,30,25,0.6)'; ctx.lineWidth=2;
       const bh=16,bw=32;
       for(let y=0;y<h;y+=bh){
         ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
@@ -157,14 +172,14 @@ function startGame() {
 
     const barkTex = makeCanvasTex(128,128,(ctx,w,h)=>{
       ctx.fillStyle='#5b3a1e'; ctx.fillRect(0,0,w,h);
-      for(let i=0;i<400;i++){ ctx.fillStyle=`rgba(${40+Math.random()*40},${25+Math.random()*20},10,0.5)`;
+      for(let i=0;i<600;i++){ ctx.fillStyle=`rgba(${40+Math.random()*40},${25+Math.random()*20},10,0.5)`;
         ctx.fillRect(Math.random()*w,Math.random()*h,3,12); }
     });
     barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
 
     const asphaltTex = makeCanvasTex(256,256,(ctx,w,h)=>{
       ctx.fillStyle='#333333'; ctx.fillRect(0,0,w,h);
-      for(let i=0;i<6000;i++){ const v=40+Math.random()*40;
+      for(let i=0;i<8000;i++){ const v=40+Math.random()*50;
         ctx.fillStyle=`rgba(${v},${v},${v},0.4)`;
         ctx.fillRect(Math.random()*w,Math.random()*h,2,2); }
     });
@@ -183,22 +198,49 @@ function startGame() {
     asphalt.rotation.x = -Math.PI/2; asphalt.position.set(0,0.01,-15);
     asphalt.receiveShadow = true; scene.add(asphalt);
 
-    // Оружие
+    // ===== ОРУЖИЕ (ДЕТАЛИЗИРОВАННОЕ) =====
     weapon = new THREE.Group();
     const gunMetal = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, metalness: 0.9, roughness: 0.3 });
+    const gunDark = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.7, roughness: 0.5 });
     const gunGrip = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.2, roughness: 0.85 });
-    function addPart(geo,mat,x,y,z,rx){
+    const gunAccent = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, metalness: 0.8, roughness: 0.4 });
+
+    function addPart(geo,mat,x,y,z,rx,ry,rz){
       const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z);
-      if(rx) m.rotation.x=rx; weapon.add(m); return m;
+      if(rx) m.rotation.x=rx; if(ry) m.rotation.y=ry; if(rz) m.rotation.z=rz;
+      weapon.add(m); return m;
     }
-    addPart(new THREE.BoxGeometry(0.11,0.13,0.5), gunMetal, 0,0.02,-0.25);
-    addPart(new THREE.CylinderGeometry(0.035,0.035,0.42,10), gunMetal, 0,0.02,-0.62, Math.PI/2);
-    addPart(new THREE.CylinderGeometry(0.05,0.05,0.08,10), gunMetal, 0,0.02,-0.84, Math.PI/2);
-    addPart(new THREE.BoxGeometry(0.1,0.24,0.12), gunGrip, 0,-0.17,-0.02, 0.22);
-    addPart(new THREE.BoxGeometry(0.02,0.03,0.02), gunMetal, 0,0.1,-0.47);
-    addPart(new THREE.BoxGeometry(0.06,0.03,0.02), gunMetal, 0,0.1,-0.02);
+    // Затвор
+    addPart(new THREE.BoxGeometry(0.12,0.14,0.55), gunMetal, 0,0.03,-0.25);
+    // Верхняя планка
+    addPart(new THREE.BoxGeometry(0.08,0.03,0.45), gunDark, 0,0.115,-0.25);
+    // Ствол
+    addPart(new THREE.CylinderGeometry(0.035,0.035,0.5,12), gunMetal, 0,0.03,-0.65, Math.PI/2);
+    // Дульный тормоз
+    addPart(new THREE.CylinderGeometry(0.06,0.06,0.1,12), gunDark, 0,0.03,-0.92, Math.PI/2);
+    addPart(new THREE.CylinderGeometry(0.045,0.045,0.04,12), gunAccent, 0,0.03,-0.97, Math.PI/2);
+    // Магазин
+    addPart(new THREE.BoxGeometry(0.09,0.3,0.14), gunDark, 0,-0.17,-0.1, 0.15);
+    // Рукоять
+    addPart(new THREE.BoxGeometry(0.1,0.26,0.13), gunGrip, 0,-0.2,0.05, 0.25);
+    // Спусковая скоба
+    addPart(new THREE.BoxGeometry(0.06,0.02,0.15), gunDark, 0,-0.12,-0.13);
+    // Прицел (задний)
+    addPart(new THREE.BoxGeometry(0.08,0.04,0.03), gunMetal, 0,0.14,-0.05);
+    // Прицел (передний)
+    addPart(new THREE.BoxGeometry(0.02,0.05,0.03), gunMetal, 0,0.14,-0.65);
+
     weapon.position.set(0.34,-0.3,-0.6); weapon.rotation.y = 0.04;
     camera.add(weapon);
+
+    // Вспышка выстрела (конус)
+    const flashGeo = new THREE.ConeGeometry(0.08, 0.25, 8);
+    const flashMat = new THREE.MeshBasicMaterial({ color: 0xffcc44, transparent: true, opacity: 0.9 });
+    muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
+    muzzleFlash.rotation.x = Math.PI/2;
+    muzzleFlash.position.set(0, 0.03, -1.05);
+    muzzleFlash.visible = false;
+    weapon.add(muzzleFlash);
 
     // Блоки
     blockGeo = new THREE.BoxGeometry(blockSize, blockSize, blockSize);
@@ -274,7 +316,7 @@ function addBuilding(def) {
   }
 }
 
-// ========== NPC (БЕЗ CapsuleGeometry — цилиндр+сферы) ==========
+// ========== NPC С ЧАСТЯМИ ТЕЛА И АНИМАЦИЕЙ ==========
 function createLimb(radius, length, mat) {
   const g = new THREE.Group();
   const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 10), mat);
@@ -302,6 +344,10 @@ function createNPC(x,z,shadows) {
   torso.position.y = 1.15; torso.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
   g.add(torso);
 
+  // Шея
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.09,0.1,8), skin);
+  neck.position.y = 1.62; g.add(neck);
+
   // Голова
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), skin);
   head.position.y = 1.78; head.castShadow = shadows; g.add(head);
@@ -319,34 +365,55 @@ function createNPC(x,z,shadows) {
   eyeL.position.set(-0.08, 1.82, 0.21); g.add(eyeL);
   const eyeR = eyeL.clone(); eyeR.position.x = 0.08; g.add(eyeR);
 
-  // Руки
+  // Плечи
+  function makeShoulder(side) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), shirt);
+    sh.position.set(side * 0.32, 1.45, 0); sh.castShadow = shadows; return sh;
+  }
+  g.add(makeShoulder(-1), makeShoulder(1));
+
+  // Руки (2 сегмента + кисть)
   function makeArm(side) {
     const armGroup = new THREE.Group();
-    armGroup.position.set(side * 0.36, 1.45, 0);
-    const upper = createLimb(0.09, 0.32, shirt);
-    upper.position.y = -0.2; upper.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
+    armGroup.position.set(side * 0.36, 1.42, 0);
+    // плечо
+    const upper = createLimb(0.09, 0.28, shirt);
+    upper.position.y = -0.18; upper.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
     armGroup.add(upper);
-    const fore = createLimb(0.08, 0.3, skin);
-    fore.position.y = -0.55; fore.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
+    // локоть
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), shirt);
+    elbow.position.y = -0.34; armGroup.add(elbow);
+    // предплечье
+    const fore = createLimb(0.08, 0.28, skin);
+    fore.position.y = -0.5; fore.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
     armGroup.add(fore);
+    // кисть
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), skin);
+    hand.position.y = -0.66; armGroup.add(hand);
     return armGroup;
   }
   const armL = makeArm(-1);
   const armR = makeArm(1);
   g.add(armL, armR);
 
-  // Ноги
+  // Ноги (2 сегмента + ступня)
   function makeLeg(side) {
     const legGroup = new THREE.Group();
     legGroup.position.set(side * 0.16, 0.75, 0);
-    const upper = createLimb(0.1, 0.34, pants);
-    upper.position.y = -0.2; upper.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
+    // бедро
+    const upper = createLimb(0.1, 0.32, pants);
+    upper.position.y = -0.18; upper.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
     legGroup.add(upper);
-    const lower = createLimb(0.09, 0.32, pants);
-    lower.position.y = -0.55; lower.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
+    // колено
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), pants);
+    knee.position.y = -0.38; legGroup.add(knee);
+    // голень
+    const lower = createLimb(0.09, 0.3, pants);
+    lower.position.y = -0.54; lower.traverse(o => { if(o.isMesh) o.castShadow = shadows; });
     legGroup.add(lower);
+    // ступня
     const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), shoes);
-    shoe.position.set(0, -0.78, 0.06); shoe.scale.set(1, 0.7, 1.5); legGroup.add(shoe);
+    shoe.position.set(0, -0.74, 0.06); shoe.scale.set(1, 0.7, 1.5); legGroup.add(shoe);
     return legGroup;
   }
   const legL = makeLeg(-1);
@@ -363,7 +430,8 @@ function createNPC(x,z,shadows) {
     speed: 1.6 + Math.random()*0.8, timer: 0, alive: true,
     walkPhase: 0, armL, armR, legL, legR, alertMark,
     fallTimer: 0, vy: 0, state: 'idle', stateTimer: 0, attackCooldown: 0,
-    stuckTimer: 0, lastPos: new THREE.Vector3(x, 0, z), shootTimer: 0
+    stuckTimer: 0, lastPos: new THREE.Vector3(x, 0, z), shootTimer: 0,
+    isRunning: false
   });
 }
 
@@ -460,7 +528,7 @@ function addLamps() {
   const poleGeo=new THREE.CylinderGeometry(0.08,0.1,3.5,6);
   const poleMat=new THREE.MeshStandardMaterial({ color:0x333333, metalness:0.6, roughness:0.5 });
   const headGeo=new THREE.SphereGeometry(0.25,8,8);
-  const headMat=new THREE.MeshStandardMaterial({ color:0xfff2b0, emissive:0xffe066, emissiveIntensity:1.2 });
+  const headMat=new THREE.MeshStandardMaterial({ color:0xfff2b0, emissive:0xffe066, emissiveIntensity:1.5 });
   const poles=new THREE.InstancedMesh(poleGeo,poleMat,count);
   const heads=new THREE.InstancedMesh(headGeo,headMat,count);
   [[-10,0],[10,0],[-25,-10],[25,-10],[0,-20],[-30,15],[30,15],[0,25]].forEach(([x,z],i) => {
@@ -780,12 +848,13 @@ function spawnTracer(from,to) {
 
 // ========== ВЗРЫВ ==========
 function explode(pos) {
-  spawnParticles(pos,0xff8800,25,6);
-  spawnParticles(pos,0xffff00,10,8);
+  spawnParticles(pos,0xff8800,30,6);
+  spawnParticles(pos,0xffff00,15,8);
+  spawnParticles(pos,0xff4400,20,5);
   AudioEngine.playBoom();
-  const flash=new THREE.PointLight(0xffaa00,12,25);
+  const flash=new THREE.PointLight(0xffaa00,15,30);
   flash.position.copy(pos); scene.add(flash);
-  setTimeout(() => scene.remove(flash),200);
+  setTimeout(() => scene.remove(flash),250);
   for (const b of blockData) {
     if (!b.alive) continue;
     if (b.pos.distanceTo(pos)<6) {
@@ -856,7 +925,7 @@ function shoot() {
 
   if (hitNpc) {
     hitNpc.hp--;
-    spawnParticles(hitNpcPoint,0xaa0000,8,3);
+    spawnParticles(hitNpcPoint,0xaa0000,10,3);
     hitNpc.state='attack'; hitNpc.stateTimer=15;
     hitNpc.alertMark.visible=true; showAlert();
     if (hitNpc.hp<=0) {
@@ -874,7 +943,7 @@ function shoot() {
     explode(hitBarrel.pos);
   } else if (hitBlock) {
     hitBlock.hp--;
-    spawnParticles(hitBlockPoint,0xcfc7b8,6,2.5);
+    spawnParticles(hitBlockPoint,0xcfc7b8,8,2.5);
     if (hitBlock.hp<=0) {
       hitBlock.alive=false;
       const m=new THREE.Mesh(blockGeo,blockMat);
@@ -887,7 +956,9 @@ function shoot() {
   }
 
   flashLight.position.copy(camera.position).add(dir.clone().multiplyScalar(1.5));
-  flashLight.intensity=7; flashTimer=0.06;
+  flashLight.intensity=8; flashTimer=0.08;
+  // Вспышка на оружии
+  if (muzzleFlash) { muzzleFlash.visible=true; setTimeout(()=>muzzleFlash.visible=false, 50); }
   AudioEngine.playShot(); recoil=1;
 
   for (const n of npcs) {
@@ -984,10 +1055,13 @@ function animate() {
   camera.position.y=jumpY;
   camera.rotation.y=yaw; camera.rotation.x=pitch;
 
-  const bobX=Math.sin(bobTime)*0.008, bobY=Math.abs(Math.cos(bobTime))*0.008;
-  weapon.position.x=0.34+bobX;
-  weapon.position.y=-0.3-bobY-recoil*0.04;
-  weapon.rotation.x=recoil*0.12;
+  // Оружие: покачивание + отдача + лёгкий наклон
+  const bobX=Math.sin(bobTime)*0.012, bobY=Math.abs(Math.cos(bobTime))*0.012;
+  const swayX=Math.sin(bobTime*0.5)*0.005;
+  weapon.position.x=0.34+bobX+swayX;
+  weapon.position.y=-0.3-bobY-recoil*0.05;
+  weapon.rotation.x=recoil*0.15;
+  weapon.rotation.z=swayX*0.5;
   recoil*=Math.pow(0.0005,dt);
 
   if (flashTimer>0) { flashTimer-=dt; if (flashTimer<=0) flashLight.intensity=0; }
@@ -1040,6 +1114,7 @@ function animate() {
     }
   }
 
+  // ===== NPC С АНИМАЦИЕЙ ХОДЬБЫ =====
   for (const n of npcs) {
     if (!n.alive) {
       if (n.fallTimer>0) {
@@ -1068,6 +1143,8 @@ function animate() {
       n.lastPos.copy(n.mesh.position);
     }
 
+    n.isRunning = false;
+
     if (n.state==='attack') {
       n.stateTimer-=dt; n.alertMark.visible=true;
       if (dToPlayer<1.7 && n.attackCooldown<=0) {
@@ -1095,7 +1172,7 @@ function animate() {
         n.dir=Math.atan2(dx,dz);
         const nx=n.mesh.position.x+Math.sin(n.dir)*n.speed*1.6*dt;
         const nz=n.mesh.position.z+Math.cos(n.dir)*n.speed*1.6*dt;
-        if (!npcBlocked(nx,nz)) { n.mesh.position.x=nx; n.mesh.position.z=nz; n.walkPhase+=dt*10; }
+        if (!npcBlocked(nx,nz)) { n.mesh.position.x=nx; n.mesh.position.z=nz; n.walkPhase+=dt*10; n.isRunning=true; }
         else {
           const side=n.dir+Math.PI/2;
           const sx=n.mesh.position.x+Math.sin(side)*n.speed*dt;
@@ -1112,7 +1189,7 @@ function animate() {
       n.dir=Math.atan2(dx,dz);
       const nx=n.mesh.position.x+Math.sin(n.dir)*n.speed*1.8*dt;
       const nz=n.mesh.position.z+Math.cos(n.dir)*n.speed*1.8*dt;
-      if (!npcBlocked(nx,nz)) { n.mesh.position.x=nx; n.mesh.position.z=nz; n.walkPhase+=dt*11; }
+      if (!npcBlocked(nx,nz)) { n.mesh.position.x=nx; n.mesh.position.z=nz; n.walkPhase+=dt*12; n.isRunning=true; }
       else n.dir+=0.8;
       if (n.stateTimer<=0) n.state='idle';
     } else {
@@ -1131,9 +1208,30 @@ function animate() {
       }
     }
     n.mesh.rotation.y=n.dir;
-    const swing=Math.sin(n.walkPhase)*0.5;
-    n.legL.rotation.x=swing; n.legR.rotation.x=-swing;
-    n.armL.rotation.x=-swing*0.8; n.armR.rotation.x=swing*0.8;
+
+    // ===== АНИМАЦИЯ НОГ И РУК (сгибание в коленях/локтях) =====
+    const phase = n.walkPhase;
+    const intensity = n.isRunning ? 1.2 : 0.7;
+    const swing = Math.sin(phase) * 0.55 * intensity;
+    const swing2 = Math.sin(phase + Math.PI/2) * 0.4 * intensity;
+
+    // Ноги: верхняя часть качается, нижняя — сгибается (колено)
+    n.legL.rotation.x = swing;
+    n.legR.rotation.x = -swing;
+    // Руки качаются в противофазе
+    n.armL.rotation.x = -swing * 0.85;
+    n.armR.rotation.x = swing * 0.85;
+    // Лёгкое покачивание корпуса
+    n.mesh.rotation.z = Math.sin(phase*2) * 0.03 * intensity;
+    // Приседание при шаге
+    n.mesh.position.y = ng + Math.abs(Math.sin(phase*2)) * 0.04 * intensity;
+
+    // Если атакует — руки как будто «пистолет» вперёд
+    if (n.state === 'attack') {
+      n.armR.rotation.x = -1.4;
+      n.armL.rotation.x = -1.3;
+    }
+
     if (n.alertMark.visible) n.alertMark.rotation.y+=dt*4;
   }
 
